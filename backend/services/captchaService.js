@@ -63,7 +63,7 @@ function buildCaptchaSvg(text) {
         return `<circle cx="${cx}" cy="${cy}" r="1" fill="#0F2D3D" opacity="0.12" />`;
     }).join('');
 
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="CAPTCHA">
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="CAPTCHA">
       <rect width="100%" height="100%" fill="#E7F4F6"/>
       <rect x="1" y="1" width="${width - 2}" height="${height - 2}" fill="none" stroke="#B7D4DA" rx="8"/>
       ${noiseLines}

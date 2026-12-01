@@ -52,11 +52,15 @@ router.post('/create-order', auth, idempotencyMiddleware('/api/payments/create-o
 
         const payableAmount = booking.grandTotal || booking.paymentBreakdown?.totalFare || booking.totalPrice;
         const order = await razorpayService.createOrder(payableAmount, booking.id);
-        await paymentRepository.ensurePending({
-            bookingId: booking.id,
-            razorpayOrderId: order.id,
-            amount: payableAmount
-        });
+        try {
+            await paymentRepository.ensurePending({
+                bookingId: booking.id,
+                razorpayOrderId: order.id,
+                amount: payableAmount
+            });
+        } catch (payRowErr) {
+            console.warn('Payment row save skipped:', payRowErr.message);
+        }
 
         res.json({
             orderId: order.id,
@@ -100,10 +104,18 @@ router.post('/create-order', auth, idempotencyMiddleware('/api/payments/create-o
                 console.error('Dev payment fallback failed:', fallbackErr.message);
             }
         }
+        const detail = err.message || 'Unknown payment error';
+        let msg = 'Failed to create payment order. Check Razorpay keys or try again.';
+        if (/amount must be at least/i.test(detail)) {
+            msg = detail;
+        } else if (err.status === 401 || /authentication failed|rejected the API keys|key_id|key_secret/i.test(detail)) {
+            msg = 'Razorpay rejected the API keys. On Render → Environment, set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET from the same Test Mode pair, then redeploy.';
+        } else if (/razorpay|auth|key|forbidden|bad request/i.test(detail)) {
+            msg = detail;
+        }
         res.status(502).json({
-            msg: err.message && /amount|razorpay|auth|key/i.test(err.message)
-                ? err.message
-                : 'Failed to create payment order. Check Razorpay keys or try again.'
+            msg,
+            detail: process.env.NODE_ENV === 'production' ? undefined : detail
         });
     }
 });

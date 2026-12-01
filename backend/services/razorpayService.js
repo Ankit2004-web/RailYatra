@@ -51,6 +51,48 @@ const createDevOrder = (amountPaise, bookingId) => ({
     key: 'dev_mode'
 });
 
+function razorpayHttpError(status, payload) {
+    const description = payload?.error?.description
+        || payload?.error?.reason
+        || payload?.message
+        || `Razorpay request failed (${status})`;
+    if (status === 401 || /authentication failed/i.test(description)) {
+        const err = new Error(
+            'Razorpay rejected the API keys. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET as a matching pair on Render, then redeploy.'
+        );
+        err.status = 401;
+        return err;
+    }
+    const err = new Error(description);
+    err.status = status;
+    err.code = payload?.error?.code;
+    return err;
+}
+
+async function createRazorpayOrder(amountPaise, bookingId) {
+    const auth = Buffer.from(`${keyId()}:${keySecret()}`).toString('base64');
+    const response = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            amount: amountPaise,
+            currency: 'INR',
+            receipt: `bk_${bookingId}_${Date.now()}`.slice(0, 40),
+            notes: { bookingId: String(bookingId) }
+        }),
+        signal: AbortSignal.timeout(15000)
+    });
+
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload?.id) {
+        throw razorpayHttpError(response.status, payload);
+    }
+    return payload;
+}
+
 const createOrder = async (amount, bookingId) => {
     const amountPaise = toPaise(amount);
 
@@ -58,18 +100,7 @@ const createOrder = async (amount, bookingId) => {
         return createDevOrder(amountPaise, bookingId);
     }
 
-    const client = getClient();
-    if (!client) {
-        return createDevOrder(amountPaise, bookingId);
-    }
-
-    const order = await client.orders.create({
-        amount: amountPaise,
-        currency: 'INR',
-        receipt: `bk_${bookingId}_${Date.now()}`.slice(0, 40),
-        notes: { bookingId: String(bookingId) }
-    });
-
+    const order = await createRazorpayOrder(amountPaise, bookingId);
     return {
         devMode: false,
         id: order.id,
