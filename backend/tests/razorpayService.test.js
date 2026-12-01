@@ -21,6 +21,21 @@ test('Razorpay is unconfigured when keys are blank', () => {
     loadService();
 });
 
+test('Razorpay keys ignore wrapping quotes from Render secrets', () => {
+    const prevId = process.env.RAZORPAY_KEY_ID;
+    const prevSecret = process.env.RAZORPAY_KEY_SECRET;
+    process.env.RAZORPAY_KEY_ID = '"rzp_test_quoted"';
+    process.env.RAZORPAY_KEY_SECRET = "'secret_quoted'";
+    const service = loadService();
+    assert.equal(service.isConfigured(), true);
+    assert.equal(service.keyId(), 'rzp_test_quoted');
+    if (prevId === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevId;
+    if (prevSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = prevSecret;
+    loadService();
+});
+
 test('createOrder falls back to demo mode without keys', async () => {
     const prevId = process.env.RAZORPAY_KEY_ID;
     const prevSecret = process.env.RAZORPAY_KEY_SECRET;

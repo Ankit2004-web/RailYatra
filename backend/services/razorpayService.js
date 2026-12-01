@@ -3,17 +3,24 @@ const crypto = require('crypto');
 let razorpayClient = null;
 
 function envKey(name) {
-    const value = String(process.env[name] || '').trim();
+    let value = String(process.env[name] || '').replace(/^\uFEFF/, '').trim();
+    value = value.replace(/[\r\n]+/g, '').trim();
+    if (
+        (value.startsWith('"') && value.endsWith('"'))
+        || (value.startsWith("'") && value.endsWith("'"))
+    ) {
+        value = value.slice(1, -1).trim();
+    }
     if (!value || value === 'undefined' || value === 'null') return '';
     return value;
 }
 
 function keyId() {
-    return envKey('RAZORPAY_KEY_ID');
+    return envKey('RAZORPAY_KEY_ID') || envKey('RAZORPAY_KEYID');
 }
 
 function keySecret() {
-    return envKey('RAZORPAY_KEY_SECRET');
+    return envKey('RAZORPAY_KEY_SECRET') || envKey('RAZORPAY_SECRET');
 }
 
 const isConfigured = () => Boolean(keyId() && keySecret());
@@ -71,26 +78,38 @@ function razorpayHttpError(status, payload) {
 
 async function createRazorpayOrder(amountPaise, bookingId) {
     const auth = Buffer.from(`${keyId()}:${keySecret()}`).toString('base64');
-    const response = await fetch('https://api.razorpay.com/v1/orders', {
-        method: 'POST',
-        headers: {
-            Authorization: `Basic ${auth}`,
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-            amount: amountPaise,
-            currency: 'INR',
-            receipt: `bk_${bookingId}_${Date.now()}`.slice(0, 40),
-            notes: { bookingId: String(bookingId) }
-        }),
-        signal: AbortSignal.timeout(15000)
+    const payloadBody = JSON.stringify({
+        amount: amountPaise,
+        currency: 'INR',
+        receipt: `bk_${bookingId}_${Date.now()}`.slice(0, 40),
+        notes: { bookingId: String(bookingId) }
     });
 
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || !payload?.id) {
-        throw razorpayHttpError(response.status, payload);
+    let lastError = null;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+            const response = await fetch('https://api.razorpay.com/v1/orders', {
+                method: 'POST',
+                headers: {
+                    Authorization: `Basic ${auth}`,
+                    'Content-Type': 'application/json'
+                },
+                body: payloadBody,
+                signal: AbortSignal.timeout(15000)
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || !payload?.id) {
+                throw razorpayHttpError(response.status, payload);
+            }
+            return payload;
+        } catch (err) {
+            lastError = err;
+            const retryable = err.name === 'TimeoutError' || err.name === 'AbortError'
+                || /fetch|network|ECONN|ENOTFOUND|ETIMEDOUT/i.test(err.message || '');
+            if (!retryable || attempt === 2) throw err;
+        }
     }
-    return payload;
+    throw lastError;
 }
 
 const createOrder = async (amount, bookingId) => {

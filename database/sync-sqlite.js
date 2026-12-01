@@ -94,6 +94,15 @@ const COLUMN_PATCHES = {
         ['insuranceOptIn', 'INTEGER NOT NULL DEFAULT 0'],
         ['isSeniorCitizen', 'INTEGER NOT NULL DEFAULT 0'],
         ['isDivyang', 'INTEGER NOT NULL DEFAULT 0']
+    ],
+    Payments: [
+        ['razorpayOrderId', 'TEXT'],
+        ['razorpayPaymentId', 'TEXT'],
+        ['amount', 'REAL'],
+        ['currency', "TEXT DEFAULT 'INR'"],
+        ['status', "TEXT DEFAULT 'Pending'"],
+        ['createdAt', "TEXT"],
+        ['updatedAt', 'TEXT']
     ]
 };
 

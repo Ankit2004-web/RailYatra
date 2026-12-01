@@ -3,7 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const path = require('path');
 const fs = require('fs');
-require('dotenv').config();
+require('dotenv').config({ override: false });
 
 const logger = require('./utils/logger');
 const { isWeb3FormsConfigured, isSmtpConfigured } = require('./services/emailService');
@@ -301,6 +301,14 @@ const startServer = async () => {
                 console.log(`http://localhost:${PORT}`);
                 console.log('Database: SQLite (cloud demo)');
                 console.log(`Contact email: ${isWeb3FormsConfigured() ? 'Web3Forms' : isSmtpConfigured() ? 'SMTP' : 'NOT CONFIGURED'}`);
+                try {
+                    const razorpayService = require('./services/razorpayService');
+                    console.log(razorpayService.isConfigured()
+                        ? `Razorpay: live checkout (${razorpayService.keyId()})`
+                        : 'Razorpay: demo pay (RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET missing)');
+                } catch (rpErr) {
+                    console.warn('Razorpay status unavailable:', rpErr.message);
+                }
                 (async () => {
                     try {
                         await syncDatabase();
