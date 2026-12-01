@@ -34,14 +34,18 @@ function escapeXml(value) {
 }
 
 function buildCaptchaSvg(text) {
-    const width = 260;
-    const height = 88;
-    const chars = [...text].map((ch, index) => {
-        const x = 32 + index * 44;
-        const y = 54;
-        const rot = randomInt(13) - 6;
+    const width = 520;
+    const height = 72;
+    const chars = [...text];
+    const left = 36;
+    const right = width - 36;
+    const step = chars.length > 1 ? (right - left) / (chars.length - 1) : 0;
+    const drawn = chars.map((ch, index) => {
+        const x = Math.round(left + index * step);
+        const y = 40;
+        const rot = randomInt(11) - 5;
         const fill = ['#0F2D3D', '#125B6E', '#1A4A5C', '#0D7377'][index % 4];
-        return `<text x="${x}" y="${y}" fill="${fill}" font-size="32" font-family="Georgia, Times, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(${rot} ${x} ${y})">${escapeXml(ch)}</text>`;
+        return `<text x="${x}" y="${y}" fill="${fill}" font-size="28" font-family="Georgia, Times, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(${rot} ${x} ${y})">${escapeXml(ch)}</text>`;
     }).join('');
 
     const noiseLines = Array.from({ length: 3 }, () => {
@@ -59,12 +63,12 @@ function buildCaptchaSvg(text) {
         return `<circle cx="${cx}" cy="${cy}" r="1" fill="#0F2D3D" opacity="0.12" />`;
     }).join('');
 
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="CAPTCHA">
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="CAPTCHA">
       <rect width="100%" height="100%" fill="#E7F4F6"/>
       <rect x="1" y="1" width="${width - 2}" height="${height - 2}" fill="none" stroke="#B7D4DA" rx="8"/>
       ${noiseLines}
       ${dots}
-      ${chars}
+      ${drawn}
     </svg>`;
 }
 
@@ -80,7 +84,7 @@ const createChallenge = () => {
 
     const payload = {
         captchaId,
-        image: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+        image: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
     };
 
     if (process.env.NODE_ENV !== 'production') {
@@ -90,7 +94,7 @@ const createChallenge = () => {
     return payload;
 };
 
-const verifyChallenge = (captchaId, captchaAnswer) => {
+const verifyChallenge = (captchaId, captchaAnswer, { consume = true } = {}) => {
     if (!captchaId || captchaAnswer === undefined || captchaAnswer === null) {
         return false;
     }
@@ -103,8 +107,12 @@ const verifyChallenge = (captchaId, captchaAnswer) => {
 
     const submitted = String(captchaAnswer).trim().replace(/\s+/g, '').toUpperCase();
     const valid = submitted === entry.answer;
-    store.delete(captchaId);
+    if (valid && consume) store.delete(captchaId);
     return valid;
 };
 
-module.exports = { createChallenge, verifyChallenge };
+const consumeChallenge = (captchaId) => {
+    if (captchaId) store.delete(captchaId);
+};
+
+module.exports = { createChallenge, verifyChallenge, consumeChallenge, CODE_LENGTH };

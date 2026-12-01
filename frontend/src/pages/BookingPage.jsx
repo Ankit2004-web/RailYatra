@@ -423,8 +423,10 @@ function BookingContent() {
         setError('Payment was cancelled. Your booking is saved — complete payment from My Bookings or try again.');
       } else {
         setError(message);
-        setCaptcha({});
-        setCaptchaNonce((n) => n + 1);
+        if (/captcha/i.test(message)) {
+          setCaptcha({});
+          setCaptchaNonce((n) => n + 1);
+        }
       }
     } finally {
       submittingRef.current = false;

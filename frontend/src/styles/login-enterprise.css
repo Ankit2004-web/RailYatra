@@ -394,10 +394,11 @@
 }
 
 .auth-shell--enterprise .captcha-challenge {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
   align-items: stretch;
   width: 100%;
-  min-height: 88px;
+  min-height: 72px;
   border: 1px solid var(--login-border);
   border-radius: 12px;
   background: #e7f4f6;
@@ -423,13 +424,12 @@
 }
 
 .auth-shell--enterprise .captcha-image {
-  flex: 1 1 auto;
   display: block;
-  height: 88px;
-  width: auto;
-  max-width: calc(100% - 44px);
-  object-fit: contain;
-  object-position: center;
+  height: 72px;
+  width: 100%;
+  max-width: none;
+  object-fit: fill;
+  object-position: left center;
   background: #e7f4f6;
 }
 

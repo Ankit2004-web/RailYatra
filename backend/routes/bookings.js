@@ -5,6 +5,7 @@ const auth = require('../middleware/auth');
 const admin = require('../middleware/admin');
 const validate = require('../middleware/validate');
 const validateCaptcha = require('../middleware/captcha');
+const { consumeChallenge } = require('../services/captchaService');
 const { bookingLimiter } = require('../middleware/rateLimit');
 const idempotencyMiddleware = require('../middleware/idempotency');
 const auditLogger = require('../middleware/auditLogger');
@@ -211,7 +212,7 @@ router.get('/:id', auth, async (req, res) => {
     }
 });
 
-router.post('/', auth, bookingLimiter, idempotencyMiddleware('/api/bookings'), tatkalGate, bookingRules, validate, validateCaptcha, auditLogger('booking.create', 'booking'), async (req, res) => {
+router.post('/', auth, bookingLimiter, idempotencyMiddleware('/api/bookings'), tatkalGate, bookingRules, validate, validateCaptcha.hold, auditLogger('booking.create', 'booking'), async (req, res) => {
     const {
         trainId,
         passengers,
@@ -256,7 +257,12 @@ router.post('/', auth, bookingLimiter, idempotencyMiddleware('/api/bookings'), t
         const trainClassFromTrain = (train.classes || []).find((c) => c.classCode === classCode);
         let trainClass = await trainClassRepository.findByTrainAndCode(trainId, classCode);
         if (!trainClass && trainClassFromTrain) {
-            trainClass = await persistMissingClassForBooking(trainId, classCode, train);
+            try {
+                trainClass = await persistMissingClassForBooking(trainId, classCode, train);
+            } catch (classErr) {
+                console.warn('Could not persist missing train class:', classErr.message);
+                trainClass = trainClassFromTrain;
+            }
         }
         if (!trainClass) {
             return res.status(400).json({ msg: 'Selected class not available for this train' });
@@ -295,7 +301,12 @@ router.post('/', auth, bookingLimiter, idempotencyMiddleware('/api/bookings'), t
             }
         }
 
-        const monthlyTicketCount = await bookingRepository.countMonthlyTickets(req.user.id);
+        let monthlyTicketCount = 0;
+        try {
+            monthlyTicketCount = await bookingRepository.countMonthlyTickets(req.user.id);
+        } catch (countErr) {
+            console.warn('Monthly ticket count skipped:', countErr.message);
+        }
         const rules = evaluateBookingRules({
             journeyDate: advanceCheck.journeyDate,
             bookingType,
@@ -356,14 +367,18 @@ router.post('/', auth, bookingLimiter, idempotencyMiddleware('/api/bookings'), t
         let segmentDistanceKm = Number(train.distance) || 0;
         let fromDepartureDayOffset = 0;
         if (resolvedFromStationId && resolvedToStationId) {
-            const segment = await trainStopRepository.getSegmentMetrics(
-                trainId,
-                resolvedFromStationId,
-                resolvedToStationId
-            );
-            if (segment) {
-                segmentDistanceKm = segment.distanceKm;
-                fromDepartureDayOffset = segment.fromDepartureDayOffset;
+            try {
+                const segment = await trainStopRepository.getSegmentMetrics(
+                    trainId,
+                    resolvedFromStationId,
+                    resolvedToStationId
+                );
+                if (segment) {
+                    segmentDistanceKm = segment.distanceKm;
+                    fromDepartureDayOffset = segment.fromDepartureDayOffset;
+                }
+            } catch (segmentErr) {
+                console.warn('Segment metrics lookup skipped:', segmentErr.message);
             }
         }
 
@@ -433,17 +448,20 @@ router.post('/', auth, bookingLimiter, idempotencyMiddleware('/api/bookings'), t
             return res.status(500).json({ msg: 'Booking was created but could not be loaded. Open My Bookings to pay.' });
         }
 
+        consumeChallenge(req.body.captchaId);
         res.status(201).json(result.booking);
     } catch (err) {
         console.error('Booking creation error:', err);
         const detail = err.message || 'Unknown error';
-        let msg = 'Could not create the booking. Refresh the CAPTCHA and try again.';
-        if (/no such table|invalid object name|cannot find the object/i.test(detail)) {
-            msg = 'Database is missing a required table. Restart the server and try again.';
-        } else if (/UNIQUE|duplicate/i.test(detail)) {
+        let msg = 'Could not create the booking. Please try again.';
+        if (/no such table|invalid object name|cannot find the object|no such column/i.test(detail)) {
+            msg = 'Database is missing a required table or column. Redeploy or restart the server and try again.';
+        } else if (/UNIQUE|duplicate|constraint failed/i.test(detail)) {
             msg = 'This booking looks like a duplicate. Check My Bookings or try a different passenger name.';
         } else if (/seat/i.test(detail)) {
             msg = 'Could not assign seats for this train. Try another class or date.';
+        } else if (/out of memory|heap/i.test(detail)) {
+            msg = 'The server ran out of memory while assigning seats. Try again in a moment.';
         }
         res.status(500).json({
             msg,

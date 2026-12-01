@@ -61,15 +61,15 @@ export default function CaptchaField({ onChange, refreshKey = 0 }) {
         className="input"
         value={answer}
         onChange={(e) => {
-          const value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+          const value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
           setAnswer(value);
           onChange({ captchaId: challenge?.captchaId, captchaAnswer: value });
         }}
-        placeholder="Enter the characters shown"
+        placeholder="Enter the 5 characters shown"
         autoComplete="off"
         autoCapitalize="characters"
         spellCheck="false"
-        maxLength={6}
+        maxLength={5}
         required
       />
     </div>

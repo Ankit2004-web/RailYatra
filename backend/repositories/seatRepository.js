@@ -104,12 +104,19 @@ const MAX_GENERATED_SEATS = 800;
 
 const insertSeatsForClass = async (query, trainId, classCode, totalSeats, journeyDate) => {
     const limit = Math.min(Math.max(Number(totalSeats) || 0, 0), MAX_GENERATED_SEATS);
-    for (let seatNumber = 1; seatNumber <= limit; seatNumber += 1) {
-        const berthType = getBerthType(seatNumber, classCode);
+    const chunkSize = 40;
+    for (let start = 1; start <= limit; start += chunkSize) {
+        const end = Math.min(start + chunkSize - 1, limit);
+        const rows = [];
+        const params = [];
+        for (let seatNumber = start; seatNumber <= end; seatNumber += 1) {
+            rows.push('(?, ?, ?, ?, ?, \'Available\')');
+            params.push(trainId, classCode, seatNumber, getBerthType(seatNumber, classCode), journeyDate);
+        }
         await query(
             `INSERT INTO Seats (trainId, classCode, seatNumber, berthType, journeyDate, status)
-             VALUES (?, ?, ?, ?, ?, 'Available')`,
-            [trainId, classCode, seatNumber, berthType, journeyDate]
+             VALUES ${rows.join(',')}`,
+            params
         );
     }
 };

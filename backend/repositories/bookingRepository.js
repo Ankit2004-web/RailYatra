@@ -603,11 +603,16 @@ const createBooking = async ({
     });
 
     if (txResult.error) return txResult;
-    const created = await findById(txResult.bookingId);
-    if (!created?.id) {
+    try {
+        const created = await findById(txResult.bookingId);
+        if (!created?.id) {
+            return { error: 'Booking was created but could not be loaded. Open My Bookings to pay.', status: 500 };
+        }
+        return { booking: created };
+    } catch (loadErr) {
+        console.error('Booking load after create failed:', loadErr.message);
         return { error: 'Booking was created but could not be loaded. Open My Bookings to pay.', status: 500 };
     }
-    return { booking: created };
 };
 
 const assignSeatsIfMissing = async (bookingId, { strict = false } = {}) => {

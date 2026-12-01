@@ -623,7 +623,8 @@ a:hover { text-decoration: underline; }
 .captcha-question { font-weight: 700; background: var(--muted-bg); padding: 8px 12px; border-radius: 8px; color: var(--text); }
 
 .captcha-field .captcha-challenge {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
   align-items: stretch;
   gap: 0;
   margin-bottom: 8px;
@@ -631,22 +632,22 @@ a:hover { text-decoration: underline; }
   border-radius: 12px;
   overflow: hidden;
   background: #e7f4f6;
-  min-height: 88px;
+  min-height: 72px;
+  width: 100%;
 }
 
 .captcha-image {
-  flex: 1 1 auto;
   display: block;
-  width: auto;
-  max-width: calc(100% - 44px);
-  height: 88px;
-  object-fit: contain;
-  object-position: center;
+  width: 100%;
+  max-width: none;
+  height: 72px;
+  object-fit: fill;
+  object-position: left center;
   background: #e7f4f6;
 }
 
 .captcha-refresh {
-  flex: 0 0 44px;
+  width: 44px;
   border: none;
   border-left: 1px solid var(--border);
   background: var(--surface);
