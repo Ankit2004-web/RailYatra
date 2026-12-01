@@ -1,5 +1,13 @@
 const { getPool } = require('../../database/connection');
 
+const findByBookingId = async (bookingId) => {
+    const pool = await getPool();
+    const result = await pool.request()
+        .input('bookingId', 'Int', bookingId)
+        .query('SELECT TOP 1 * FROM Payments WHERE bookingId = @bookingId ORDER BY createdAt DESC');
+    return result.recordset[0] || null;
+};
+
 const create = async ({ bookingId, razorpayOrderId, amount, currency = 'INR' }) => {
     const pool = await getPool();
     const result = await pool.request()
@@ -13,12 +21,27 @@ const create = async ({ bookingId, razorpayOrderId, amount, currency = 'INR' }) 
     return result.recordset[0];
 };
 
-const findByBookingId = async (bookingId) => {
-    const pool = await getPool();
-    const result = await pool.request()
-        .input('bookingId', 'Int', bookingId)
-        .query('SELECT TOP 1 * FROM Payments WHERE bookingId = @bookingId ORDER BY createdAt DESC');
-    return result.recordset[0] || null;
+const ensurePending = async ({ bookingId, razorpayOrderId, amount, currency = 'INR' }) => {
+    const existing = await findByBookingId(bookingId);
+    if (existing && String(existing.status).toLowerCase() === 'pending') {
+        if (existing.razorpayOrderId === razorpayOrderId) return existing;
+        const pool = await getPool();
+        await pool.request()
+            .input('bookingId', 'Int', bookingId)
+            .input('razorpayOrderId', 'NVarChar', razorpayOrderId)
+            .input('amount', 'Decimal', amount)
+            .query(`UPDATE Payments
+                    SET razorpayOrderId = @razorpayOrderId, amount = @amount, updatedAt = SYSUTCDATETIME()
+                    WHERE bookingId = @bookingId AND status = 'Pending'`);
+        return findByBookingId(bookingId);
+    }
+    try {
+        return await create({ bookingId, razorpayOrderId, amount, currency });
+    } catch (err) {
+        const fallback = await findByBookingId(bookingId);
+        if (fallback) return fallback;
+        throw err;
+    }
 };
 
 const markPaid = async (bookingId, razorpayPaymentId) => {
@@ -48,6 +71,7 @@ const markRefunded = async (bookingId) => {
 
 module.exports = {
     create,
+    ensurePending,
     findByBookingId,
     markPaid,
     markFailed,

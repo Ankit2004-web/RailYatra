@@ -6,6 +6,7 @@ import {
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { completeBookingPayment } from '../utils/paymentFlow';
+import { loadRazorpayScript } from '../utils/razorpay';
 import CaptchaField from '../components/CaptchaField';
 import CoachChartModal from '../components/search/CoachChartModal';
 import { SavedPassengerPicker } from '../components/SavedPassengersPanel';
@@ -26,7 +27,15 @@ import {
   isTatkalEligible,
   quotaOptionsFor
 } from '../utils/bookingOptions';
-import { maskIdentity, isPlainIdentity } from '../utils/identityMask';
+import {
+  maskIdentity,
+  isPlainIdentity,
+  sanitizeIdentityInput,
+  validateIdentityNumber,
+  validatePassengerIdentities,
+  identityFieldConfig,
+  isCompleteIdentityInput
+} from '../utils/identityMask';
 import {
   isOpeningDay,
   isTatkalExcludedClass,
@@ -49,6 +58,50 @@ const BERTH_OPTIONS = [
   'Side Lower',
   'Side Upper'
 ];
+
+function passengerIdFieldState(passenger) {
+  const config = identityFieldConfig(passenger.idType);
+  const complete = isCompleteIdentityInput(passenger.idType, passenger.idNumber);
+  const check = passenger.idNumber && complete
+    ? validateIdentityNumber(passenger.idType, passenger.idNumber)
+    : { ok: true };
+  return {
+    config,
+    error: check.ok ? '' : check.error,
+    valid: Boolean(passenger.idNumber) && complete && check.ok
+  };
+}
+
+function PassengerIdNumberField({ index, passenger, onChange }) {
+  const { config, error, valid } = passengerIdFieldState(passenger);
+  return (
+    <div className="field">
+      <label htmlFor={`pidnum-${index}`}>ID number</label>
+      <input
+        id={`pidnum-${index}`}
+        className={`input${error ? ' is-invalid' : ''}`}
+        autoComplete="off"
+        spellCheck={false}
+        inputMode={config.inputMode}
+        maxLength={config.maxLength}
+        pattern={config.pattern}
+        autoCapitalize={config.autoCapitalize}
+        aria-invalid={error ? 'true' : 'false'}
+        disabled={!passenger.idType}
+        value={passenger.idNumber || ''}
+        onChange={(e) => onChange(index, 'idNumber', e.target.value)}
+        placeholder={config.placeholder}
+      />
+      {error ? (
+        <small className="field-error" role="alert">{error}</small>
+      ) : valid ? (
+        <small className="muted">Stored as {maskIdentity(passenger.idType, passenger.idNumber)}. We never keep the full number in the booking table.</small>
+      ) : (
+        <small className="muted">{passenger.idType ? config.hint : 'Select an ID type first. We never keep the full number in the booking table.'}</small>
+      )}
+    </div>
+  );
+}
 
 function BookingStepper({ step }) {
   return (
@@ -88,6 +141,7 @@ function BookingContent() {
     { name: '', age: '', gender: 'Male', berthPreference: 'No Preference', nationality: 'Indian', mobile: '', email: '', idType: '', idNumber: '', foodPreference: 'None', insuranceOptIn: false, isSeniorCitizen: false, isDivyang: false, identityConsent: false }
   ]);
   const [captcha, setCaptcha] = useState({});
+  const [captchaNonce, setCaptchaNonce] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
@@ -129,7 +183,12 @@ function BookingContent() {
   useEffect(() => {
     if (step !== 4) return;
     api.get('/payments/config')
-      .then(setPaymentConfig)
+      .then((config) => {
+        setPaymentConfig(config);
+        if (config && !config.devMode) {
+          loadRazorpayScript().catch(() => {});
+        }
+      })
       .catch(() => setPaymentConfig({ devMode: true }));
   }, [step]);
 
@@ -239,7 +298,26 @@ function BookingContent() {
   };
 
   const updatePassenger = (idx, key, value) => {
-    setPassengers(passengers.map((p, i) => (i === idx ? { ...p, [key]: value } : p)));
+    setPassengers(passengers.map((p, i) => {
+      if (i !== idx) return p;
+      if (key === 'idType') {
+        return { ...p, idType: value, idNumber: '' };
+      }
+      if (key === 'idNumber') {
+        return { ...p, idNumber: sanitizeIdentityInput(p.idType, value) };
+      }
+      return { ...p, [key]: value };
+    }));
+  };
+
+  const goToReview = () => {
+    const result = validatePassengerIdentities(passengers);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError('');
+    setStep(3);
   };
 
   const sendTatkalAadhaarOtp = async () => {
@@ -291,6 +369,13 @@ function BookingContent() {
         return;
       }
 
+      const identityCheck = validatePassengerIdentities(passengers);
+      if (!identityCheck.ok) {
+        setError(identityCheck.error);
+        setLoading(false);
+        return;
+      }
+
       const hasId = passengers.some((p) => isPlainIdentity(p.idType, p.idNumber));
       if (hasId && !identityConsent) {
         setError('Tick the identity consent box (it starts unticked) before sending Aadhaar, PAN, Passport, or Voter ID.');
@@ -338,6 +423,8 @@ function BookingContent() {
         setError('Payment was cancelled. Your booking is saved — complete payment from My Bookings or try again.');
       } else {
         setError(message);
+        setCaptcha({});
+        setCaptchaNonce((n) => n + 1);
       }
     } finally {
       submittingRef.current = false;
@@ -567,20 +654,7 @@ function BookingContent() {
                           <option>Aadhaar</option><option>PAN</option><option>Passport</option><option>Voter ID</option>
                         </select>
                       </div>
-                      <div className="field">
-                        <label htmlFor={`pidnum-${i}`}>ID number</label>
-                        <input
-                          id={`pidnum-${i}`}
-                          className="input"
-                          autoComplete="off"
-                          value={p.idNumber || ''}
-                          onChange={(e) => updatePassenger(i, 'idNumber', e.target.value)}
-                          placeholder={p.idType === 'PAN' ? 'ABCDE1234F' : p.idType === 'Aadhaar' ? '12-digit Aadhaar' : 'ID number'}
-                        />
-                        {p.idNumber && (
-                          <small className="muted">Stored as {maskIdentity(p.idType, p.idNumber)}. We never keep the full number in the booking table.</small>
-                        )}
-                      </div>
+                      <PassengerIdNumberField index={i} passenger={p} onChange={updatePassenger} />
                       <label className="route-aware-toggle field-full">
                         <input type="checkbox" checked={!!p.insuranceOptIn} onChange={(e) => updatePassenger(i, 'insuranceOptIn', e.target.checked)} />
                         Travel insurance (₹0.45/person)
@@ -764,7 +838,7 @@ function BookingContent() {
                 <button
                   type="button"
                   className="booking-btn-primary"
-                  onClick={() => setStep(3)}
+                  onClick={goToReview}
                   disabled={bookingType === 'Tatkal' && (!aadhaarOtpId || !aadhaarOtp)}
                 >
                   Continue to Review <ArrowRight size={18} aria-hidden="true" />
@@ -904,7 +978,7 @@ function BookingContent() {
                 )}
               </div>
 
-              <CaptchaField onChange={setCaptcha} />
+              <CaptchaField key={captchaNonce} refreshKey={captchaNonce} onChange={setCaptcha} />
               {error && <div className="alert alert-error" style={{ marginTop: 16 }}>{error}</div>}
 
               <div className="booking-btn-row" style={{ marginTop: 24 }}>

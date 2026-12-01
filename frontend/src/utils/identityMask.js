@@ -1,3 +1,19 @@
+import {
+  sanitizeIdentityInput,
+  validateIdentityNumber,
+  validatePassengerIdentities,
+  identityFieldConfig,
+  isCompleteIdentityInput
+} from '@shared/identityValidation.js';
+
+export {
+  sanitizeIdentityInput,
+  validateIdentityNumber,
+  validatePassengerIdentities,
+  identityFieldConfig,
+  isCompleteIdentityInput
+};
+
 export function maskAadhaar(value) {
   const digits = String(value || '').replace(/\D/g, '');
   if (digits.length < 4) return '';
@@ -38,9 +54,5 @@ export function maskIdentity(idType, value) {
 
 export function isPlainIdentity(idType, value) {
   if (!value || /x{2,}/i.test(String(value))) return false;
-  const type = String(idType || '').toLowerCase();
-  if (type.includes('aadhaar') || type.includes('aadhar')) return /^\d{12}$/.test(String(value).replace(/\D/g, ''));
-  if (type === 'pan') return /^[A-Z]{5}\d{4}[A-Z]$/i.test(String(value).replace(/\s/g, ''));
-  if (type.includes('passport') || type.includes('voter')) return String(value).replace(/\s/g, '').length >= 6;
-  return false;
+  return validateIdentityNumber(idType, value).ok;
 }

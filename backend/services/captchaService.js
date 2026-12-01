@@ -44,19 +44,19 @@ function buildCaptchaSvg(text) {
         return `<text x="${x}" y="${y}" fill="${fill}" font-size="32" font-family="Georgia, Times, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(${rot} ${x} ${y})">${escapeXml(ch)}</text>`;
     }).join('');
 
-    const noiseLines = Array.from({ length: 6 }, () => {
+    const noiseLines = Array.from({ length: 3 }, () => {
         const x1 = randomInt(width);
         const y1 = randomInt(height);
         const x2 = randomInt(width);
         const y2 = randomInt(height);
-        const opacity = (20 + randomInt(35)) / 100;
-        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#12B8B8" stroke-width="${1 + randomInt(2)}" opacity="${opacity}" />`;
+        const opacity = (12 + randomInt(18)) / 100;
+        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#12B8B8" stroke-width="1" opacity="${opacity}" />`;
     }).join('');
 
-    const dots = Array.from({ length: 28 }, () => {
+    const dots = Array.from({ length: 10 }, () => {
         const cx = randomInt(width);
         const cy = randomInt(height);
-        return `<circle cx="${cx}" cy="${cy}" r="${1 + randomInt(2)}" fill="#0F2D3D" opacity="0.18" />`;
+        return `<circle cx="${cx}" cy="${cy}" r="1" fill="#0F2D3D" opacity="0.12" />`;
     }).join('');
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="CAPTCHA">

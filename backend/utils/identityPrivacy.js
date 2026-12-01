@@ -114,12 +114,21 @@ function normalizeIdentity(idType, value) {
     return normalizeGenericId(value);
 }
 
+function looksLikePlainPassport(value) {
+    return /^[A-Z][0-9]{7}$/.test(normalizeGenericId(value));
+}
+
+function looksLikePlainVoter(value) {
+    return /^[A-Z]{3}[0-9]{7}$/.test(normalizeGenericId(value));
+}
+
 function looksLikePlainIdentity(idType, value) {
     if (!value || isMaskedIdentity(value)) return false;
     const kind = classifyIdType(idType);
     if (kind === 'Aadhaar') return looksLikePlainAadhaar(value);
     if (kind === 'PAN') return looksLikePlainPan(value);
-    if (kind === 'Passport' || kind === 'Voter ID') return normalizeGenericId(value).length >= 6;
+    if (kind === 'Passport') return looksLikePlainPassport(value);
+    if (kind === 'Voter ID') return looksLikePlainVoter(value);
     return looksLikePlainAadhaar(value) || looksLikePlainPan(value);
 }
 
@@ -238,6 +247,8 @@ module.exports = {
     normalizePan,
     looksLikePlainAadhaar,
     looksLikePlainPan,
+    looksLikePlainPassport,
+    looksLikePlainVoter,
     looksLikePlainIdentity,
     isMaskedIdentity,
     maskAadhaar,

@@ -1,4 +1,5 @@
 const { ROLES } = require('../constants/roles');
+const { validateIdentityNumber } = require('../../shared/identityValidation');
 const {
     getIstParts,
     parseTimeToMinutes,
@@ -29,8 +30,7 @@ function isAcClass(classCode) {
 function isPassengerAadhaarVerified(passenger) {
     const type = String(passenger?.idType || '').toLowerCase();
     if (!(type.includes('aadhaar') || type.includes('aadhar'))) return false;
-    const number = String(passenger?.idNumber || '').replace(/\D/g, '');
-    if (number.length === 12) return true;
+    if (validateIdentityNumber('Aadhaar', passenger?.idNumber).ok) return true;
     return Boolean(passenger?.idToken || passenger?.idFingerprint);
 }
 

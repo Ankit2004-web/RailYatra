@@ -28,7 +28,7 @@ router.get('/config', (req, res) => {
     res.json({
         devMode: !configured,
         provider: configured ? 'razorpay' : 'dev',
-        keyId: configured ? process.env.RAZORPAY_KEY_ID : null
+        keyId: configured ? razorpayService.keyId() : null
     });
 });
 
@@ -52,7 +52,7 @@ router.post('/create-order', auth, idempotencyMiddleware('/api/payments/create-o
 
         const payableAmount = booking.grandTotal || booking.paymentBreakdown?.totalFare || booking.totalPrice;
         const order = await razorpayService.createOrder(payableAmount, booking.id);
-        await paymentRepository.create({
+        await paymentRepository.ensurePending({
             bookingId: booking.id,
             razorpayOrderId: order.id,
             amount: payableAmount
@@ -62,24 +62,49 @@ router.post('/create-order', auth, idempotencyMiddleware('/api/payments/create-o
             orderId: order.id,
             amount: order.amount,
             currency: order.currency,
-            key: order.key,
+            key: order.key || razorpayService.keyId(),
             devMode: Boolean(order.devMode),
             bookingId: booking.id
         });
     } catch (err) {
         console.error('Create order error:', err.message);
-        if (allowDevPayment()) {
+        const canFallback = allowDevPayment() || String(process.env.ALLOW_DEV_PAYMENT) === '1';
+        if (canFallback) {
             try {
                 const booking = await bookingRepository.findById(req.body.bookingId);
                 const payableAmount = booking.grandTotal || booking.paymentBreakdown?.totalFare || booking.totalPrice;
-                const order = { id: `dev_order_${booking.id}_${Date.now()}`, amount: Math.round(Number(payableAmount) * 100), currency: 'INR', key: 'dev_mode', devMode: true };
-                await paymentRepository.create({ bookingId: booking.id, razorpayOrderId: order.id, amount: payableAmount });
-                return res.json({ orderId: order.id, amount: order.amount, currency: order.currency, key: order.key, devMode: true, bookingId: booking.id });
+                const order = await razorpayService.createOrder(payableAmount, booking.id);
+                const fallback = order.devMode
+                    ? order
+                    : {
+                        id: `dev_order_${booking.id}_${Date.now()}`,
+                        amount: Math.round(Number(payableAmount) * 100),
+                        currency: 'INR',
+                        key: 'dev_mode',
+                        devMode: true
+                    };
+                await paymentRepository.ensurePending({
+                    bookingId: booking.id,
+                    razorpayOrderId: fallback.id,
+                    amount: payableAmount
+                });
+                return res.json({
+                    orderId: fallback.id,
+                    amount: fallback.amount,
+                    currency: fallback.currency,
+                    key: fallback.key,
+                    devMode: true,
+                    bookingId: booking.id
+                });
             } catch (fallbackErr) {
                 console.error('Dev payment fallback failed:', fallbackErr.message);
             }
         }
-        res.status(500).json({ msg: 'Failed to create payment order' });
+        res.status(502).json({
+            msg: err.message && /amount|razorpay|auth|key/i.test(err.message)
+                ? err.message
+                : 'Failed to create payment order. Check Razorpay keys or try again.'
+        });
     }
 });
 
@@ -109,8 +134,7 @@ router.post('/verify', auth, idempotencyMiddleware('/api/payments/verify'), veri
 
         if (!isValid) {
             await paymentRepository.markFailed(bookingId);
-            await bookingRepository.failBooking(bookingId);
-            return res.status(400).json({ msg: 'Payment verification failed' });
+            return res.status(400).json({ msg: 'Payment verification failed. You can retry from My Bookings.' });
         }
 
         await paymentRepository.markPaid(bookingId, razorpay_payment_id);
@@ -144,12 +168,15 @@ router.post('/dev-confirm', auth, paymentRules, validate, async (req, res) => {
         }
 
         const payableAmount = booking.grandTotal || booking.paymentBreakdown?.totalFare || booking.totalPrice;
-        const order = await razorpayService.createOrder(payableAmount, booking.id);
-        await paymentRepository.create({
-            bookingId: booking.id,
-            razorpayOrderId: order.id,
-            amount: payableAmount
-        });
+        const existing = await paymentRepository.findByBookingId(booking.id);
+        if (!existing) {
+            const order = await razorpayService.createOrder(payableAmount, booking.id);
+            await paymentRepository.ensurePending({
+                bookingId: booking.id,
+                razorpayOrderId: order.id,
+                amount: payableAmount
+            });
+        }
         await paymentRepository.markPaid(booking.id, `dev_pay_${booking.id}`);
         const confirmed = await bookingRepository.confirmBooking(booking.id);
 

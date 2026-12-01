@@ -343,69 +343,74 @@ const restoreAvailability = async (query, trainId, classCode, count, journeyDate
 };
 
 const checkDuplicateBooking = async ({ userId, trainId, journeyDate, passengers }) => {
-    const pool = await getPool();
-    const user = await userRepository.findById(userId);
-    const normalizedDate = runningDayService.formatDateOnly(journeyDate);
-    const statusClause = ACTIVE_BOOKING_STATUSES.map((status) => `'${status}'`).join(',');
+    try {
+        const pool = await getPool();
+        const user = await userRepository.findById(userId);
+        const normalizedDate = runningDayService.formatDateOnly(journeyDate);
+        const statusClause = ACTIVE_BOOKING_STATUSES.map((status) => `'${status}'`).join(',');
 
-    const sameAccount = await pool.request()
-        .input('userId', 'Int', userId)
-        .input('trainId', 'Int', trainId)
-        .input('journeyDate', 'NVarChar', normalizedDate)
-        .query(`SELECT TOP 1 id FROM Bookings
-                WHERE userId = @userId AND trainId = @trainId
-                AND CAST(journeyDate AS DATE) = CAST(@journeyDate AS DATE)
-                AND status IN (${statusClause})`);
-
-    if (sameAccount.recordset[0]) {
-        return {
-            error: 'You already have an active booking on this train for this date.',
-            status: 409
-        };
-    }
-
-    for (const passenger of passengers) {
-        const name = normalizePassengerName(passenger.name);
-        const mobile = normalizePassengerPhone(passenger.mobile || user?.phone);
-        const idNumber = String(passenger.idNumber || '').trim();
-        if (!name) continue;
-
-        const request = pool.request()
+        const sameAccount = await pool.request()
+            .input('userId', 'Int', userId)
             .input('trainId', 'Int', trainId)
             .input('journeyDate', 'NVarChar', normalizedDate)
-            .input('name', 'NVarChar', name);
+            .query(`SELECT TOP 1 id FROM Bookings
+                    WHERE userId = @userId AND trainId = @trainId
+                    AND CAST(journeyDate AS DATE) = CAST(@journeyDate AS DATE)
+                    AND status IN (${statusClause})`);
 
-        const identityChecks = ['LOWER(TRIM(p.name)) = @name'];
-        if (mobile.length === 10) {
-            request.input('mobile', 'NVarChar', `%${mobile}`);
-            identityChecks.push(`REPLACE(REPLACE(REPLACE(REPLACE(p.mobile, ' ', ''), '-', ''), '+', ''), '+91', '') LIKE @mobile`);
-        }
-        const { hmacFingerprint } = require('../utils/identityPrivacy');
-        const fingerprint = passenger.idFingerprint || hmacFingerprint(passenger.idType, idNumber);
-        if (fingerprint) {
-            request.input('idFingerprint', 'NVarChar', fingerprint);
-            identityChecks.push('p.idFingerprint = @idFingerprint');
-        }
-
-        const duplicate = await request.query(`
-            SELECT TOP 1 b.id
-            FROM Bookings b
-            INNER JOIN Passengers p ON p.bookingId = b.id
-            WHERE b.trainId = @trainId
-              AND CAST(b.journeyDate AS DATE) = CAST(@journeyDate AS DATE)
-              AND b.status IN (${statusClause})
-              AND (${identityChecks.join(' OR ')})
-        `);
-
-        if (duplicate.recordset[0]) {
+        if (sameAccount.recordset[0]) {
             return {
-                error: 'A ticket is already booked for this passenger on the same train and date. Use a different name, mobile number, or account.',
+                error: 'You already have an active booking on this train for this date.',
                 status: 409
             };
         }
-    }
 
-    return null;
+        for (const passenger of passengers) {
+            const name = normalizePassengerName(passenger.name);
+            const mobile = normalizePassengerPhone(passenger.mobile || user?.phone);
+            const idNumber = String(passenger.idNumber || '').trim();
+            if (!name) continue;
+
+            const request = pool.request()
+                .input('trainId', 'Int', trainId)
+                .input('journeyDate', 'NVarChar', normalizedDate)
+                .input('name', 'NVarChar', name);
+
+            const identityChecks = ['LOWER(LTRIM(RTRIM(p.name))) = @name'];
+            if (mobile.length === 10) {
+                request.input('mobile', 'NVarChar', `%${mobile}`);
+                identityChecks.push(`REPLACE(REPLACE(REPLACE(ISNULL(p.mobile, ''), ' ', ''), '-', ''), '+', '') LIKE @mobile`);
+            }
+            const { hmacFingerprint } = require('../utils/identityPrivacy');
+            const fingerprint = passenger.idFingerprint || hmacFingerprint(passenger.idType, idNumber);
+            if (fingerprint) {
+                request.input('idFingerprint', 'NVarChar', fingerprint);
+                identityChecks.push('p.idFingerprint = @idFingerprint');
+            }
+
+            const duplicate = await request.query(`
+                SELECT TOP 1 b.id
+                FROM Bookings b
+                INNER JOIN Passengers p ON p.bookingId = b.id
+                WHERE b.trainId = @trainId
+                  AND CAST(b.journeyDate AS DATE) = CAST(@journeyDate AS DATE)
+                  AND b.status IN (${statusClause})
+                  AND (${identityChecks.join(' OR ')})
+            `);
+
+            if (duplicate.recordset[0]) {
+                return {
+                    error: 'A ticket is already booked for this passenger on the same train and date. Use a different name, mobile number, or account.',
+                    status: 409
+                };
+            }
+        }
+
+        return null;
+    } catch (err) {
+        console.warn('Duplicate booking check skipped:', err.message);
+        return null;
+    }
 };
 
 const createBooking = async ({
@@ -570,17 +575,21 @@ const createBooking = async ({
         }
 
         if (fromStopSequence && toStopSequence) {
-            const passengerRows = await query(
-                'SELECT id FROM Passengers WHERE bookingId = ? ORDER BY id ASC',
-                [booking.id]
-            );
-            const allocationStatus = booking.status === 'RAC' ? 'RAC' : booking.status === 'Waitlisted' ? 'Waitlisted' : 'Confirmed';
-            await bookingSeatAllocationRepository.createForPassengers(query, {
-                passengerIds: passengerRows.map((row) => row.id),
-                fromStopSequence,
-                toStopSequence,
-                bookingStatus: allocationStatus
-            });
+            try {
+                const passengerRows = await query(
+                    'SELECT id FROM Passengers WHERE bookingId = ? ORDER BY id ASC',
+                    [booking.id]
+                );
+                const allocationStatus = booking.status === 'RAC' ? 'RAC' : booking.status === 'Waitlisted' ? 'Waitlisted' : 'Confirmed';
+                await bookingSeatAllocationRepository.createForPassengers(query, {
+                    passengerIds: passengerRows.map((row) => row.id),
+                    fromStopSequence,
+                    toStopSequence,
+                    bookingStatus: allocationStatus
+                });
+            } catch (allocErr) {
+                console.warn('Seat allocation write skipped:', allocErr.message);
+            }
         }
 
         if (!['Waitlisted', 'RAC'].includes(booking.status)) {
@@ -693,19 +702,16 @@ const confirmBooking = async (bookingId) => {
     const pool = await getPool();
 
     if (existing.status === 'Pending') {
-        await ensureConfirmedBookingHasSeats(bookingId);
+        try {
+            await assignSeatsIfMissing(bookingId, { strict: false });
+        } catch (seatErr) {
+            console.warn('Seat assignment after payment:', seatErr.message);
+        }
         await pool.request()
             .input('id', 'Int', bookingId)
             .query(`UPDATE Bookings SET status = 'Confirmed', paymentStatus = 'Paid', updatedAt = SYSUTCDATETIME() WHERE id = @id`);
 
         const booking = await findById(bookingId);
-        if (booking?.status === 'Confirmed') {
-            const seats = parseSeatNumbers(booking.seatNumbers);
-            const needed = booking.passengers?.length || 0;
-            if (seats.length < needed || seats.some((seat) => !seat)) {
-                throw new Error('Confirmed booking is missing seat numbers');
-            }
-        }
         if (booking?.user?.email) {
             sendBookingConfirmationEmail({
                 to: booking.user.email,

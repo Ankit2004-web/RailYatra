@@ -68,20 +68,30 @@ const protectPassengerIdentities = async (userId, passengers, { purpose, saveFor
             });
             continue;
         }
-        const stored = await insertVaultRecord({
-            userId,
-            idType: passenger.idType,
-            rawNumber: raw,
-            purpose: purpose || 'journey_id_proof',
-            saveForLater: Boolean(saveForLater)
-        });
-        protectedList.push({
-            ...passenger,
-            idType: stored.idType,
-            idNumber: stored.masked,
-            idToken: stored.token,
-            idFingerprint: stored.fingerprint
-        });
+        try {
+            const stored = await insertVaultRecord({
+                userId,
+                idType: passenger.idType,
+                rawNumber: raw,
+                purpose: purpose || 'journey_id_proof',
+                saveForLater: Boolean(saveForLater)
+            });
+            protectedList.push({
+                ...passenger,
+                idType: stored.idType,
+                idNumber: stored.masked,
+                idToken: stored.token,
+                idFingerprint: stored.fingerprint
+            });
+        } catch (err) {
+            console.warn('Identity vault write skipped:', err.message);
+            protectedList.push({
+                ...passenger,
+                idNumber: maskIdentity(passenger.idType, raw),
+                idToken: passenger.idToken || null,
+                idFingerprint: passenger.idFingerprint || hmacFingerprint(passenger.idType, raw)
+            });
+        }
     }
     return protectedList;
 };

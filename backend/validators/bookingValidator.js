@@ -1,5 +1,6 @@
 const { body } = require('express-validator');
 const { VALID_QUOTAS } = require('../utils/quota');
+const { validatePassengerIdentities } = require('../../shared/identityValidation');
 
 const VALID_CLASS_CODES = ['SL', '2S', '3A', '2A', '1A', 'CC', 'EC'];
 
@@ -14,6 +15,12 @@ const bookingRules = [
     body('seatNumbers').optional().isArray().withMessage('seatNumbers must be an array'),
     body('seatNumbers.*').optional().isInt({ min: 1 }).withMessage('Invalid seat number'),
     body('passengers').isArray({ min: 1, max: 6 }).withMessage('A ticket can have between 1 and 6 passengers'),
+    body('passengers').custom((passengers) => {
+        const result = validatePassengerIdentities(passengers);
+        if (!result.ok) throw new Error(result.error);
+        return true;
+    }),
+    body('passengers.*.idType').optional({ values: 'falsy' }).isIn(['Aadhaar', 'PAN', 'Passport', 'Voter ID']).withMessage('Invalid ID type'),
     body('passengers.*.name').trim().notEmpty().withMessage('Passenger name is required'),
     body('passengers.*.age').isInt({ min: 1, max: 120 }).withMessage('Passenger age must be between 1 and 120'),
     body('passengers.*.gender').isIn(['Male', 'Female', 'Other']).withMessage('Invalid gender value'),

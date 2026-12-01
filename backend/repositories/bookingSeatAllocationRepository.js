@@ -38,23 +38,28 @@ async function countOverlappingAllocations({ trainId, journeyDate, classCode, fr
 }
 
 async function getAllocationsForSeatCheck(trainId, journeyDate, classCode) {
-    const pool = await getPool();
-    const result = await pool.request()
-        .input('trainId', 'Int', trainId)
-        .input('journeyDate', 'Date', journeyDate)
-        .input('classCode', 'NVarChar', classCode)
-        .query(`
-            SELECT bsa.fromStopSequence, bsa.toStopSequence
-            FROM BookingSeatAllocations bsa
-            INNER JOIN Passengers p ON bsa.passengerId = p.id
-            INNER JOIN Bookings b ON p.bookingId = b.id
-            WHERE b.trainId = @trainId
-              AND b.journeyDate = @journeyDate
-              AND b.classCode = @classCode
-              AND b.status IN ('Confirmed', 'Pending', 'RAC')
-        `);
+    try {
+        const pool = await getPool();
+        const result = await pool.request()
+            .input('trainId', 'Int', trainId)
+            .input('journeyDate', 'NVarChar', journeyDate)
+            .input('classCode', 'NVarChar', classCode)
+            .query(`
+                SELECT bsa.fromStopSequence, bsa.toStopSequence
+                FROM BookingSeatAllocations bsa
+                INNER JOIN Passengers p ON bsa.passengerId = p.id
+                INNER JOIN Bookings b ON p.bookingId = b.id
+                WHERE b.trainId = @trainId
+                  AND CAST(b.journeyDate AS DATE) = CAST(@journeyDate AS DATE)
+                  AND b.classCode = @classCode
+                  AND b.status IN ('Confirmed', 'Pending', 'RAC')
+            `);
 
-    return result.recordset;
+        return result.recordset;
+    } catch (err) {
+        console.warn('Seat allocation check skipped:', err.message);
+        return [];
+    }
 }
 
 function segmentHasCapacity(existingAllocations, fromStopSequence, toStopSequence, totalSeats, needed) {

@@ -188,6 +188,24 @@ async function ensureBookingSeatAllocationsTable() {
     console.log('Created BookingSeatAllocations table.');
 }
 
+const PAYMENTS_DDL = `CREATE TABLE IF NOT EXISTS Payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bookingId INTEGER NOT NULL,
+    razorpayOrderId TEXT,
+    razorpayPaymentId TEXT,
+    amount REAL NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'INR',
+    status TEXT NOT NULL DEFAULT 'Pending',
+    createdAt TEXT NOT NULL DEFAULT (datetime('now')),
+    updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
+)`;
+
+async function ensurePaymentsTable() {
+    if (await tableExists('Payments')) return;
+    await runQuery(PAYMENTS_DDL);
+    console.log('Created Payments table.');
+}
+
 const OAUTH_ACCOUNTS_DDL = `CREATE TABLE IF NOT EXISTS OAuthAccounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     userId INTEGER NOT NULL,
@@ -248,6 +266,7 @@ async function syncSqliteDatabase() {
 
         await ensureColumns();
         await ensureBookingSeatAllocationsTable();
+        await ensurePaymentsTable();
         await ensureOAuthAccountsTable();
         await ensureIndexes();
         await repairTrainStopsTable();

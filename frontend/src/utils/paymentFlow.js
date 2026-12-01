@@ -34,8 +34,11 @@ export async function completeBookingPayment(booking, user, trainMeta = {}, { id
   const payHeaders = idempotencyKey ? { idempotencyKey } : {};
   const order = await api.post('/payments/create-order', { bookingId }, payHeaders);
 
-  if (order.devMode) {
+  if (order.devMode || !order.key || order.key === 'dev_mode') {
     const confirmed = await api.post('/payments/dev-confirm', { bookingId }, payHeaders);
+    if (!confirmed?.booking) {
+      throw new Error(confirmed?.msg || 'Demo payment did not confirm the booking.');
+    }
     return confirmed.booking;
   }
 
@@ -43,19 +46,23 @@ export async function completeBookingPayment(booking, user, trainMeta = {}, { id
     key: order.key,
     orderId: order.orderId,
     amount: order.amount,
-    currency: order.currency,
+    currency: order.currency || 'INR',
     description: trainMeta.description || `Booking PNR ${paidBooking.pnrNumber || bookingId}`,
     prefill: {
       name: user?.name || '',
       email: user?.email || '',
-      contact: checkoutContact(user, paidBooking, passengers),
-      method: paymentMethod || undefined
+      contact: checkoutContact(user, paidBooking, passengers)
     },
+    method: paymentMethod || undefined,
     notes: {
       bookingId: String(bookingId),
       train: trainMeta.trainNumber || ''
     }
   });
+
+  if (!payment?.razorpay_payment_id || !payment?.razorpay_order_id) {
+    throw new Error('Razorpay did not return a payment reference. Please retry from My Bookings.');
+  }
 
   const verifyKey = idempotencyKey ? `${idempotencyKey}-verify` : undefined;
   const verified = await api.post('/payments/verify', {

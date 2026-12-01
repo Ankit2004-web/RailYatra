@@ -10,15 +10,27 @@ export function loadRazorpayScript() {
   if (scriptPromise) return scriptPromise;
 
   scriptPromise = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
+    const existing = document.querySelector(`script[src="${SCRIPT_URL}"]`);
+    if (existing && window.Razorpay) {
+      resolve(window.Razorpay);
+      return;
+    }
+
+    const script = existing || document.createElement('script');
     script.src = SCRIPT_URL;
     script.async = true;
     script.onload = () => {
       if (window.Razorpay) resolve(window.Razorpay);
-      else reject(new Error('Razorpay SDK failed to initialize'));
+      else {
+        scriptPromise = null;
+        reject(new Error('Razorpay SDK failed to initialize'));
+      }
     };
-    script.onerror = () => reject(new Error('Failed to load Razorpay checkout'));
-    document.body.appendChild(script);
+    script.onerror = () => {
+      scriptPromise = null;
+      reject(new Error('Failed to load Razorpay checkout. Check your network or ad blocker.'));
+    };
+    if (!existing) document.body.appendChild(script);
   });
 
   return scriptPromise;
@@ -35,11 +47,27 @@ export async function openRazorpayCheckout({
   name = 'RailYatra',
   description,
   prefill = {},
-  notes = {}
+  notes = {},
+  method
 }) {
+  if (!key || key === 'dev_mode') {
+    throw new Error('Razorpay is not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.');
+  }
+  if (!orderId) {
+    throw new Error('Payment order is missing. Please try again.');
+  }
+
   const Razorpay = await loadRazorpayScript();
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const settle = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+
+    const { method: _ignoredMethod, ...safePrefill } = prefill || {};
     const options = {
       key,
       amount,
@@ -48,24 +76,39 @@ export async function openRazorpayCheckout({
       description,
       image: `${window.location.origin}/logo.png`,
       order_id: orderId,
-      prefill,
+      prefill: {
+        name: safePrefill.name || '',
+        email: safePrefill.email || '',
+        contact: safePrefill.contact || ''
+      },
       notes,
       theme: { color: '#12B8B8' },
+      retry: { enabled: true, max_count: 2 },
       handler(response) {
-        resolve(response);
+        settle(resolve, response);
       },
       modal: {
         ondismiss() {
-          reject(new Error('Payment cancelled'));
+          settle(reject, new Error('Payment cancelled'));
         }
       }
     };
 
+    if (method) {
+      options.config = {
+        display: {
+          preferences: { show_default_blocks: true }
+        }
+      };
+    }
+
     const instance = new Razorpay(options);
 
     instance.on('payment.failed', (response) => {
-      const msg = response.error?.description || response.error?.reason || 'Payment failed';
-      reject(new Error(msg));
+      const msg = response.error?.description
+        || response.error?.reason
+        || 'Payment failed at Razorpay';
+      settle(reject, new Error(msg));
     });
 
     instance.open();

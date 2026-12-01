@@ -2,9 +2,21 @@ const crypto = require('crypto');
 
 let razorpayClient = null;
 
-const isConfigured = () => Boolean(
-    process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
-);
+function envKey(name) {
+    const value = String(process.env[name] || '').trim();
+    if (!value || value === 'undefined' || value === 'null') return '';
+    return value;
+}
+
+function keyId() {
+    return envKey('RAZORPAY_KEY_ID');
+}
+
+function keySecret() {
+    return envKey('RAZORPAY_KEY_SECRET');
+}
+
+const isConfigured = () => Boolean(keyId() && keySecret());
 
 const getClient = () => {
     if (!isConfigured()) return null;
@@ -12,44 +24,49 @@ const getClient = () => {
         try {
             const Razorpay = require('razorpay');
             razorpayClient = new Razorpay({
-                key_id: process.env.RAZORPAY_KEY_ID,
-                key_secret: process.env.RAZORPAY_KEY_SECRET
+                key_id: keyId(),
+                key_secret: keySecret()
             });
         } catch (error) {
+            razorpayClient = null;
             return null;
         }
     }
     return razorpayClient;
 };
 
+const toPaise = (amount) => {
+    const paise = Math.round(Number(amount) * 100);
+    if (!Number.isFinite(paise) || paise < 100) {
+        throw new Error('Payable amount must be at least ₹1.00');
+    }
+    return paise;
+};
+
+const createDevOrder = (amountPaise, bookingId) => ({
+    devMode: true,
+    id: `dev_order_${bookingId}_${Date.now()}`,
+    amount: amountPaise,
+    currency: 'INR',
+    key: 'dev_mode'
+});
+
 const createOrder = async (amount, bookingId) => {
-    const amountPaise = Math.round(Number(amount) * 100);
+    const amountPaise = toPaise(amount);
 
     if (!isConfigured()) {
-        return {
-            devMode: true,
-            id: `dev_order_${bookingId}_${Date.now()}`,
-            amount: amountPaise,
-            currency: 'INR',
-            key: 'dev_mode'
-        };
+        return createDevOrder(amountPaise, bookingId);
     }
 
     const client = getClient();
     if (!client) {
-        return {
-            devMode: true,
-            id: `dev_order_${bookingId}_${Date.now()}`,
-            amount: amountPaise,
-            currency: 'INR',
-            key: 'dev_mode'
-        };
+        return createDevOrder(amountPaise, bookingId);
     }
 
     const order = await client.orders.create({
         amount: amountPaise,
         currency: 'INR',
-        receipt: `booking_${bookingId}`,
+        receipt: `bk_${bookingId}_${Date.now()}`.slice(0, 40),
         notes: { bookingId: String(bookingId) }
     });
 
@@ -57,8 +74,8 @@ const createOrder = async (amount, bookingId) => {
         devMode: false,
         id: order.id,
         amount: order.amount,
-        currency: order.currency,
-        key: process.env.RAZORPAY_KEY_ID
+        currency: order.currency || 'INR',
+        key: keyId()
     };
 };
 
@@ -72,11 +89,15 @@ const verifyPayment = ({ orderId, paymentId, signature }) => {
 
     const body = `${orderId}|${paymentId}`;
     const expected = crypto
-        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+        .createHmac('sha256', keySecret())
         .update(body)
         .digest('hex');
 
-    return expected === signature;
+    try {
+        return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(String(signature)));
+    } catch {
+        return expected === signature;
+    }
 };
 
 const isWebhookConfigured = () => Boolean(process.env.RAZORPAY_WEBHOOK_SECRET);
@@ -114,5 +135,6 @@ module.exports = {
     createOrder,
     verifyPayment,
     verifyWebhookSignature,
-    processRefund
+    processRefund,
+    keyId
 };

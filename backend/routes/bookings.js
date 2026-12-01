@@ -339,12 +339,18 @@ router.post('/', auth, bookingLimiter, idempotencyMiddleware('/api/bookings'), t
             : normalizedPassengers;
 
         const pool = await getPool();
-        const runningDaysResult = await pool.request()
-            .input('trainId', 'Int', trainId)
-            .query('SELECT dayOfWeek FROM TrainRunningDays WHERE trainId = @trainId AND runs = 1 ORDER BY dayOfWeek');
+        let runningDayRows = [];
+        try {
+            const runningDaysResult = await pool.request()
+                .input('trainId', 'Int', trainId)
+                .query('SELECT dayOfWeek FROM TrainRunningDays WHERE trainId = @trainId AND runs = 1 ORDER BY dayOfWeek');
+            runningDayRows = runningDaysResult.recordset || [];
+        } catch (runningErr) {
+            console.warn('Train running days lookup skipped:', runningErr.message);
+        }
         const runningDayList = runningDayService.effectiveRunningDays(
             train.runningDays,
-            runningDaysResult.recordset.map((row) => row.dayOfWeek)
+            runningDayRows.map((row) => row.dayOfWeek)
         );
 
         let segmentDistanceKm = Number(train.distance) || 0;
@@ -430,7 +436,19 @@ router.post('/', auth, bookingLimiter, idempotencyMiddleware('/api/bookings'), t
         res.status(201).json(result.booking);
     } catch (err) {
         console.error('Booking creation error:', err);
-        res.status(500).json({ msg: 'Server error while creating booking' });
+        const detail = err.message || 'Unknown error';
+        let msg = 'Could not create the booking. Refresh the CAPTCHA and try again.';
+        if (/no such table|invalid object name|cannot find the object/i.test(detail)) {
+            msg = 'Database is missing a required table. Restart the server and try again.';
+        } else if (/UNIQUE|duplicate/i.test(detail)) {
+            msg = 'This booking looks like a duplicate. Check My Bookings or try a different passenger name.';
+        } else if (/seat/i.test(detail)) {
+            msg = 'Could not assign seats for this train. Try another class or date.';
+        }
+        res.status(500).json({
+            msg,
+            detail: process.env.NODE_ENV === 'production' ? undefined : detail
+        });
     }
 });
 

@@ -6,6 +6,9 @@ const {
     maskIdentity,
     looksLikePlainAadhaar,
     looksLikePlainPan,
+    looksLikePlainPassport,
+    looksLikePlainVoter,
+    looksLikePlainIdentity,
     redactIdentityText,
     hmacFingerprint,
     encryptIdentity,
@@ -27,6 +30,15 @@ test('plaintext Aadhaar is detected and PAN is not treated as Aadhaar', () => {
     assert.equal(looksLikePlainAadhaar('123412341234'), true);
     assert.equal(looksLikePlainAadhaar('XXXX-XXXX-1234'), false);
     assert.equal(looksLikePlainPan('ABCDE1234F'), true);
+});
+
+test('passport and voter ID only match official formats', () => {
+    assert.equal(looksLikePlainPassport('A1234567'), true);
+    assert.equal(looksLikePlainPassport('AB123456'), false);
+    assert.equal(looksLikePlainVoter('ABC1234567'), true);
+    assert.equal(looksLikePlainVoter('AB12345678'), false);
+    assert.equal(looksLikePlainIdentity('Passport', 'ABCDEFGH'), false);
+    assert.equal(looksLikePlainIdentity('Voter ID', 'ABCDEFGHIJ'), false);
 });
 
 test('logs redact 12-digit Aadhaar and PAN', () => {

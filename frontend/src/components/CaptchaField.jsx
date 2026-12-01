@@ -1,27 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { loadCaptcha } from '../api/captcha';
 
-export default function CaptchaField({ onChange }) {
+export default function CaptchaField({ onChange, refreshKey = 0 }) {
   const [challenge, setChallenge] = useState(null);
   const [answer, setAnswer] = useState('');
   const [loading, setLoading] = useState(true);
+  const requestId = useRef(0);
 
   const refresh = async () => {
+    const id = requestId.current + 1;
+    requestId.current = id;
     setLoading(true);
     try {
       const data = await loadCaptcha();
+      if (requestId.current !== id) return;
       setChallenge(data);
       setAnswer('');
       onChange({ captchaId: data.captchaId, captchaAnswer: '' });
+    } catch {
+      if (requestId.current !== id) return;
+      setChallenge(null);
+      onChange({ captchaId: '', captchaAnswer: '' });
     } finally {
-      setLoading(false);
+      if (requestId.current === id) setLoading(false);
     }
   };
 
   useEffect(() => {
     refresh();
-  }, []);
+    return () => {
+      requestId.current += 1;
+    };
+  }, [refreshKey]);
 
   return (
     <div className="field captcha-field">
@@ -50,7 +61,7 @@ export default function CaptchaField({ onChange }) {
         className="input"
         value={answer}
         onChange={(e) => {
-          const value = e.target.value.toUpperCase();
+          const value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
           setAnswer(value);
           onChange({ captchaId: challenge?.captchaId, captchaAnswer: value });
         }}

@@ -100,8 +100,11 @@ const resolveClassSeatCapacity = (classRow) => {
     return Number(classRow.totalSeats || classRow.availableSeats || 0);
 };
 
+const MAX_GENERATED_SEATS = 800;
+
 const insertSeatsForClass = async (query, trainId, classCode, totalSeats, journeyDate) => {
-    for (let seatNumber = 1; seatNumber <= totalSeats; seatNumber += 1) {
+    const limit = Math.min(Math.max(Number(totalSeats) || 0, 0), MAX_GENERATED_SEATS);
+    for (let seatNumber = 1; seatNumber <= limit; seatNumber += 1) {
         const berthType = getBerthType(seatNumber, classCode);
         await query(
             `INSERT INTO Seats (trainId, classCode, seatNumber, berthType, journeyDate, status)
