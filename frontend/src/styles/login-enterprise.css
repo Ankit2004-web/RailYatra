@@ -396,13 +396,14 @@
 .auth-shell--enterprise .captcha-challenge {
   display: inline-flex;
   align-items: stretch;
+  align-self: center;
   width: auto;
   max-width: 100%;
   border: 1px solid var(--login-border);
   border-radius: 10px;
   background: #e7f4f6;
   overflow: hidden;
-  margin-bottom: 6px;
+  margin: 0 auto 6px;
   box-sizing: border-box;
 }
 

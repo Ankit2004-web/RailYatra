@@ -625,8 +625,9 @@ a:hover { text-decoration: underline; }
 .captcha-field .captcha-challenge {
   display: inline-flex;
   align-items: stretch;
+  align-self: center;
   gap: 0;
-  margin-bottom: 8px;
+  margin: 0 auto 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;

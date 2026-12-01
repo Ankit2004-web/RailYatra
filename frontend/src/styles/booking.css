@@ -877,8 +877,11 @@
 
 .booking-page .captcha-field .captcha-challenge {
   display: inline-flex;
+  align-self: center;
   width: auto;
   max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .booking-page .captcha-image {
