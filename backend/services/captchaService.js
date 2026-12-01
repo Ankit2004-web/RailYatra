@@ -34,18 +34,18 @@ function escapeXml(value) {
 }
 
 function buildCaptchaSvg(text) {
-    const width = 520;
-    const height = 72;
+    const width = 220;
+    const height = 56;
     const chars = [...text];
-    const left = 36;
-    const right = width - 36;
+    const left = 22;
+    const right = width - 22;
     const step = chars.length > 1 ? (right - left) / (chars.length - 1) : 0;
     const drawn = chars.map((ch, index) => {
         const x = Math.round(left + index * step);
-        const y = 40;
+        const y = 32;
         const rot = randomInt(11) - 5;
         const fill = ['#0F2D3D', '#125B6E', '#1A4A5C', '#0D7377'][index % 4];
-        return `<text x="${x}" y="${y}" fill="${fill}" font-size="28" font-family="Georgia, Times, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(${rot} ${x} ${y})">${escapeXml(ch)}</text>`;
+        return `<text x="${x}" y="${y}" fill="${fill}" font-size="22" font-family="Georgia, Times, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(${rot} ${x} ${y})">${escapeXml(ch)}</text>`;
     }).join('');
 
     const noiseLines = Array.from({ length: 3 }, () => {
@@ -63,7 +63,7 @@ function buildCaptchaSvg(text) {
         return `<circle cx="${cx}" cy="${cy}" r="1" fill="#0F2D3D" opacity="0.12" />`;
     }).join('');
 
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="CAPTCHA">
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="CAPTCHA">
       <rect width="100%" height="100%" fill="#E7F4F6"/>
       <rect x="1" y="1" width="${width - 2}" height="${height - 2}" fill="none" stroke="#B7D4DA" rx="8"/>
       ${noiseLines}

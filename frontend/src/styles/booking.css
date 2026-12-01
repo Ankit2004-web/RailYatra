@@ -876,15 +876,14 @@
 }
 
 .booking-page .captcha-field .captcha-challenge {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-  width: 100%;
+  display: inline-flex;
+  width: auto;
+  max-width: 100%;
 }
 
 .booking-page .captcha-image {
-  width: 100%;
-  max-width: none;
-  height: 72px;
-  object-fit: fill;
-  object-position: left center;
+  width: 220px;
+  height: 56px;
+  object-fit: contain;
+  object-position: center;
 }

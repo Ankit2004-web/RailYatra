@@ -15,8 +15,8 @@ test('image captcha verifies matching text case-insensitively', () => {
     assert.ok(challenge.captchaId);
     assert.match(challenge.image, /image\/svg\+xml/);
     const svg = decodeSvg(challenge.image);
-    assert.match(svg, /height="72"/);
-    assert.match(svg, /width="520"/);
+    assert.match(svg, /height="56"/);
+    assert.match(svg, /width="220"/);
     assert.ok(!svg.includes('object-fit'));
     assert.ok(challenge.devAnswer);
     assert.equal(verifyChallenge(challenge.captchaId, challenge.devAnswer.toLowerCase()), true);
@@ -27,8 +27,8 @@ test('image captcha spreads characters across the full canvas', () => {
     const svg = decodeSvg(challenge.image);
     const xs = [...svg.matchAll(/<text x="(\d+)"/g)].map((match) => Number(match[1]));
     assert.equal(xs.length, 5);
-    assert.ok(xs[0] <= 40, `first letter should be near the left edge, got ${xs[0]}`);
-    assert.ok(xs[xs.length - 1] >= 480, `last letter should be near the right edge, got ${xs[xs.length - 1]}`);
+    assert.ok(xs[0] <= 28, `first letter should be near the left edge, got ${xs[0]}`);
+    assert.ok(xs[xs.length - 1] >= 190, `last letter should be near the right edge, got ${xs[xs.length - 1]}`);
 });
 
 test('image captcha rejects a wrong answer but keeps the challenge', () => {

@@ -623,26 +623,24 @@ a:hover { text-decoration: underline; }
 .captcha-question { font-weight: 700; background: var(--muted-bg); padding: 8px 12px; border-radius: 8px; color: var(--text); }
 
 .captcha-field .captcha-challenge {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
+  display: inline-flex;
   align-items: stretch;
   gap: 0;
   margin-bottom: 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   overflow: hidden;
   background: #e7f4f6;
-  min-height: 72px;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
 }
 
 .captcha-image {
   display: block;
-  width: 100%;
-  max-width: none;
-  height: 72px;
-  object-fit: fill;
-  object-position: left center;
+  width: 220px;
+  height: 56px;
+  object-fit: contain;
+  object-position: center;
   background: #e7f4f6;
 }
 
